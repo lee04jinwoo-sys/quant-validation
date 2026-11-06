@@ -52,7 +52,7 @@
 
 ## 만든 방식
 
-검증 규칙, 판정 기준, 무엇을 버릴지는 제가 정했습니다. 코드는 AI 코딩 에이전트로 작성했습니다. 한 에이전트가 인수 테스트를 먼저 쓰고, 다른 에이전트가 그 테스트를 통과하도록 구현하는 방식으로 역할을 나눴습니다. 테스트를 고쳐서 통과시키는 것은 금지했습니다. 설계 문서는 [`quant-validator/DESIGN.md`](quant-validator/DESIGN.md)에 있습니다.
+검증 규칙과 판정 기준을 정하고, AI 코딩 에이전트의 도움을 받아 구현했습니다. 설계 문서는 [`quant-validator/DESIGN.md`](quant-validator/DESIGN.md)에 있습니다.
 
 결과 문서에 적힌 커밋 해시와 서버 경로는 원래 작업하던 비공개 저장소 기준입니다. 이 저장소는 공개용으로 일부를 옮긴 것이라 커밋 기록이 이어지지 않습니다.
 
@@ -77,4 +77,4 @@ python -m venv .venv && .venv/bin/pip install pandas numpy scipy pyarrow yfinanc
 
 ---
 
-**English summary.** A personal rulebook and a Python tool for trying to falsify trading strategies before risking money: pre-registered criteria, look-ahead checks, trial counting for deflated Sharpe, and comparison against the simplest baseline. Both pre-registered signal studies found nothing, and a warm-up bug that flipped one verdict is documented with before/after results. Code was written with AI coding agents (one writing acceptance tests first, another implementing); the rules and pass/fail decisions are mine.
+**English summary.** A personal rulebook and a Python tool for trying to falsify trading strategies before risking money: pre-registered criteria, look-ahead checks, trial counting for deflated Sharpe, and comparison against the simplest baseline. Both pre-registered signal studies found nothing, and a warm-up bug that flipped one verdict is documented with before/after results. Built with the help of AI coding agents.
