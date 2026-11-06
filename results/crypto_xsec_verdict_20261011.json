@@ -1,0 +1,48 @@
+{
+ "weeks_total": 328,
+ "universe_median": 222.5,
+ "universe_min": 20,
+ "universe_max": 364,
+ "signals": {
+  "MOM1W": {
+   "weeks": 184,
+   "mean_weekly": 0.0055078682241540425,
+   "nw_t": 1.1978835133782797,
+   "p_two": 0.2309623689191813,
+   "mean_weekly_net": 0.0023667358373010423,
+   "p_holm": 0.6928871067575438,
+   "sign_ok": true,
+   "stage1_pass": false
+  },
+  "MOM4W": {
+   "weeks": 184,
+   "mean_weekly": 0.00801232118417292,
+   "nw_t": 1.7579668117179401,
+   "p_two": 0.07875315647955071,
+   "mean_weekly_net": 0.00606214684525266,
+   "p_holm": 0.31501262591820284,
+   "sign_ok": true,
+   "stage1_pass": false
+  },
+  "REV1D": {
+   "weeks": 184,
+   "mean_weekly": 0.0008442167278828242,
+   "nw_t": 0.15584400493033887,
+   "p_two": 0.8761559834485718,
+   "mean_weekly_net": -0.002272168484807756,
+   "p_holm": 0.8761559834485718,
+   "sign_ok": false,
+   "stage1_pass": false
+  },
+  "LOWVOL": {
+   "weeks": 184,
+   "mean_weekly": -0.005044631060287317,
+   "nw_t": -0.7849518513909656,
+   "p_two": 0.4324817992177069,
+   "mean_weekly_net": -0.0061429224675276254,
+   "p_holm": 0.8649635984354138,
+   "sign_ok": true,
+   "stage1_pass": false
+  }
+ }
+}
