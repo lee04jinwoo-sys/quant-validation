@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Any, Callable, Dict, List
 
 
@@ -31,40 +32,47 @@ class StrategySpec:
     raw_dict: dict[str, Any] = field(default_factory=dict)
 
 
-FORBIDDEN_MODULES = {
-    "yfinance",
-    "requests",
-    "urllib",
-    "FinanceDataReader",
-    "http",
-    "socket",
-}
+# The lint is a guard against reading data by accident, not a sandbox: strategy code is still executed.
+ALLOWED_MODULES = {"__future__", "datetime", "math", "numpy", "pandas", "typing"}
+# Loader functions of numpy; everything that starts with "read_" is refused as well.
+LOADER_NAMES = {"fromfile", "genfromtxt", "load", "loadtxt", "memmap"}
+# A whole string (no spaces) that is a URL, an absolute or relative path, or a data file name.
+PATH_LITERAL = re.compile(
+    r"[a-z][a-z0-9+.-]*://\S+|~/\S+|\.{1,2}/\S+|/[^\s/]+/\S+|[A-Za-z]:[\\/]\S+"
+    r"|\S*\.(csv|tsv|txt|json|jsonl|parquet|feather|xlsx?|pkl|pickle|npy|npz|h5|hdf5|db|sqlite)(\.(gz|zip|bz2|xz))?",
+    re.IGNORECASE,
+)
+
+
+def _is_loader(name: str) -> bool:
+    return name.startswith("read_") or name in LOADER_NAMES
 
 
 def _lint_ast(tree: ast.AST) -> None:
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root_pkg = alias.name.split(".")[0]
-                if root_pkg in FORBIDDEN_MODULES:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            else:
+                modules = ["." * node.level + (node.module or "")]
+            for module in modules:
+                if module.split(".")[0] not in ALLOWED_MODULES:
                     raise StrategyLintError(
-                        f"Direct data/network import forbidden in strategy: {alias.name}"
+                        f"Import forbidden in strategy: {module} (allowed: {', '.join(sorted(ALLOWED_MODULES))})"
                     )
-        elif isinstance(node, ast.ImportFrom):
-            if node.module:
-                root_pkg = node.module.split(".")[0]
-                if root_pkg in FORBIDDEN_MODULES:
-                    raise StrategyLintError(
-                        f"Direct data/network import forbidden in strategy: {node.module}"
-                    )
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if _is_loader(alias.name):
+                        raise StrategyLintError(f"Direct data loading forbidden in strategy: {alias.name}")
         elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id == "open":
-                raise StrategyLintError("Direct file open() forbidden in strategy")
-            if isinstance(node.func, ast.Attribute):
-                if node.func.attr.startswith("read_"):
-                    raise StrategyLintError(
-                        f"Direct dataframe reading method forbidden in strategy: {node.func.attr}"
-                    )
+            if isinstance(node.func, ast.Name) and node.func.id in ("open", "__import__"):
+                raise StrategyLintError(f"Direct {node.func.id}() forbidden in strategy")
+            name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+            if _is_loader(name):
+                raise StrategyLintError(f"Direct data loading forbidden in strategy: {name}")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if PATH_LITERAL.fullmatch(node.value.strip()):
+                raise StrategyLintError(f"File path or URL forbidden in strategy: {node.value!r}")
 
 
 def load_strategy(path: str | Path) -> StrategySpec:

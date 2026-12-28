@@ -54,7 +54,11 @@ def signal(view, params, state):
     return {"BTC": 1.0}, state
 ```
 
-- 전략 파일은 데이터를 직접 읽으면 안 된다. **import하기 전에 AST 정적 검사**로 `open`, `requests`, `urllib`, `yfinance`, `pandas.read_*`, `FinanceDataReader`, 파일 경로 문자열 사용을 거부한다 (`StrategyLintError`).
+- 전략 파일은 데이터를 직접 읽으면 안 된다. **import하기 전에 AST 정적 검사**로 다음을 거부한다 (`StrategyLintError`).
+  - `math`, `numpy`, `pandas`, `datetime`, `typing`, `__future__` 이외의 모든 import
+  - `open`, `__import__`, `read_*`, `load`, `loadtxt`, `genfromtxt`, `fromfile`, `memmap` 호출이나 import
+  - 문자열 전체가 파일 경로, URL, 데이터 파일 이름인 경우
+  - 실수로 데이터를 읽는 것을 막는 장치이지 샌드박스가 아니다. 전략 코드는 그대로 실행되므로 남이 쓴 파일은 직접 읽어 보고 돌린다.
 - 내장 베이스라인: `buy_and_hold` (전략 자산 동일 비중), `sma200_binary` (자산별 200일선 위면 보유, 동일 비중). 비워 두면 `buy_and_hold`, 모르는 이름은 `ValueError`.
 
 ---

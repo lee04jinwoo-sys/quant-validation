@@ -200,3 +200,49 @@ def test_bootstrap_uses_the_longest_block_when_autocorrelation_does_not_decay():
 
 def test_bootstrap_of_ordinary_returns_is_unchanged():
     assert block_bootstrap(_ar1(0.0), n_bootstrap=300) == pytest.approx([-1.5273810703501156, -0.17626994988419875], abs=1e-12)
+
+
+# ---------------------------------------------------------------- 전략 정적 검사
+import ast  # noqa: E402
+
+from qv.strategy import StrategyLintError, _lint_ast, load_strategy  # noqa: E402
+
+
+@pytest.mark.parametrize("code", [
+    "from pandas import read_csv",
+    "from pandas import *\nread_csv(name)",
+    "import pathlib\npathlib.Path(name).open()",
+    "import numpy as np\nnp.load(name)",
+    "from numpy import genfromtxt as g",
+    "from qv.data import load_panel",
+    "from . import helper",
+    "import os",
+    "import subprocess",
+    "__import__(name)",
+    "x = '/home/me/prices'",
+    "x = '../data/btc'",
+    "x = 'C:\\\\data\\\\btc'",
+    "x = 'https://example.com/prices'",
+    "x = 'btc.csv'",
+    "x = f'{name}.parquet'",
+])
+def test_lint_rejects_data_access(code):
+    with pytest.raises(StrategyLintError):
+        _lint_ast(ast.parse(code))
+
+
+def test_lint_accepts_ordinary_strategies():
+    _lint_ast(ast.parse('''"""설명: results/rb2_criteria.md 4장, prices.csv 형식 참고"""
+from __future__ import annotations
+import math
+import numpy as np
+import pandas as pd
+from datetime import date
+HYPOTHESIS = "BTC/ETH 비율과 S&P 500/금, 수익/위험은 A / B로 본다."
+UNIT = "KRW/USD"
+SEP = "/"
+label = f"{1}/{2}"
+x = np.log(pd.Series([1.0, 2.0])).rolling(2).mean()
+'''))
+    for path in [*(ROOT / "examples").glob("*.py"), *(ROOT / "strategies").glob("*.py")]:
+        assert load_strategy(path).name == path.stem
