@@ -144,7 +144,7 @@ def run_backtest(spec, panel, params=None, start=None, end=None,
                  view_cls=PointInTimeView) -> BacktestResult
 ```
 1. **판단 달력**: 자산 중 크립토가 있으면 달력일(매일), 없으면 자산 거래일의 합집합.
-2. 판단일 t마다 `view_cls(panel, t)`를 만들어 `signal`을 호출한다.
+2. 판단일 t마다 `view_cls(panel, t)`를 만들어 `signal`을 호출한다. 비중이 음수, NaN, 합계 1 초과이거나 전략 자산에 없는 이름이면 `ValueError` (1장: 롱온리, 레버리지 없음). 빠진 자산은 현금이다.
 3. 자산 a의 비중 w(t)는 `execution_lag(a) + extra_lag` 거래일 뒤의 종가에 체결되고, 그 이후 수익을 번다. lag 0이면 t일 종가에 체결되어 t→t+1 수익을 번다. (크립토는 KST 09:00 마감 직후 판단하므로 lag 0이 현실적이다. 기존 로직 1 백테스트와 같은 규칙이다)
 4. 자산이 거래하지 않는 날은 그 자산 수익률 0, 비중 유지.
 5. 비용 = 체결된 비중 변화 절대값 × `cost_bps` × `cost_multiplier` / 10,000.
@@ -177,7 +177,7 @@ def compute_metrics(returns: pd.Series, annualization: int, rf_annual: float = 0
 ```python
 def truncation_test(spec, panel, n_cuts: int = 20, seed: int = 0, view_cls=PointInTimeView) -> TruncationResult
     # 전체 패널로 비중 시계열을 구한다. 무작위 날짜 c마다 panel.slice(c)로 다시 구한다.
-    # c 이하 모든 날짜의 비중이 같아야 한다. 하나라도 다르면 passed=False, mismatches에 기록.
+    # c 이하 모든 날짜의 비중이 같아야 한다. 하나라도 다르면 (한쪽만 NaN인 경우 포함) passed=False, mismatches에 기록.
 ```
 엔진이나 데이터 창에 미래 정보가 새는 버그를 잡는 장치다. G2 판정에 쓴다.
 

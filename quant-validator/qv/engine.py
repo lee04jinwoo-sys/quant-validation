@@ -12,6 +12,8 @@ from qv.panel import Panel
 from qv.strategy import StrategySpec
 from qv.view import PointInTimeView
 
+WEIGHT_TOL = 1e-9
+
 
 @dataclass
 class BacktestResult:
@@ -81,6 +83,22 @@ def portfolio_returns(
     return net, turnover_total
 
 
+def _checked_weights(target_w: dict[str, float], assets: list[str], t: pd.Timestamp) -> dict[str, float]:
+    """Target weights for every strategy asset (missing = 0, i.e. cash).
+
+    Long only and no leverage (DESIGN.md ch.1): anything else raises instead of being scored.
+    """
+    unknown = [a for a in target_w if a not in assets]
+    if unknown:
+        raise ValueError(f"{t.date()}: signal returned weights for assets not in the strategy: {unknown}")
+    row = {a: float(target_w.get(a, 0.0)) for a in assets}
+    if not all(np.isfinite(w) and w >= -WEIGHT_TOL for w in row.values()):
+        raise ValueError(f"{t.date()}: weights must be finite and >= 0: {row}")
+    if sum(row.values()) > 1.0 + WEIGHT_TOL:
+        raise ValueError(f"{t.date()}: weights sum to {sum(row.values()):.6f} (> 1): {row}")
+    return row
+
+
 def run_backtest(
     spec: StrategySpec,
     panel: Panel,
@@ -140,8 +158,7 @@ def run_backtest(
     for t in eval_dates:
         v = view_cls(panel, t)
         target_w, state = spec.signal(v, active_params, state)
-        row = {a: float(target_w.get(a, 0.0)) for a in strategy_assets}
-        target_records.append(row)
+        target_records.append(_checked_weights(target_w, strategy_assets, t))
 
     weights_df = pd.DataFrame(target_records, index=eval_dates)
 

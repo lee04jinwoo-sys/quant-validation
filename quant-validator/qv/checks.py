@@ -61,7 +61,9 @@ def truncation_test(
         sub_cut = cut_weights.loc[common_idx]
         sub_full = full_weights.loc[common_idx]
 
-        diff = (sub_cut - sub_full).abs().to_numpy().max()
+        # NaN on one side only is a difference too (NaN > 1e-9 is False, so it needs its own check)
+        diffs = (sub_cut - sub_full).abs().mask(sub_cut.isna() != sub_full.isna(), np.inf)
+        diff = diffs.fillna(0.0).to_numpy().max()
         if diff > 1e-9:
             mismatches.append({
                 "cut_date": str(cut_dt),
