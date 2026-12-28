@@ -117,6 +117,8 @@ def load_panel(assets: list[str], start: str, end: str | None = None,
                now_utc: datetime | None = None, currency: str = "KRW") -> Panel
     # 반드시 drop_incomplete를 거친다. 캐시는 data_cache/에 parquet.
 ```
+- 캐시는 그날의 모든 실행이 같이 쓰므로 항상 최신 날짜까지 받는다. `end`는 `load_panel`이 자를 때만 쓴다 (`end` 당일 포함).
+- 원천이 비어 있거나 확정일보다 10일 넘게 뒤처지면, 또는 환율이 자산의 마지막 종가를 덮지 못하면 `RuntimeError`를 내고 캐시하지 않는다. FRED만 실패한 경우는 야후 환율 이전(2003-12) 구간이 필요할 때만 오류다.
 - 김프 필드는 `bitcoin-kimchi-predictor/analyzer.py`와 같은 정의다: `(업비트 KRW 종가 / (야후 USD 종가 × USDKRW) - 1) × 100`의 **7일 이동평균 (min_periods=3)**.
 - 기본 메타: BTC `contaminated=True, cost_bps=4.0, execution_lag=0`, ETH `cost_bps=5.0, execution_lag=0`, SPX/KOSPI/GOLD `execution_lag=1`, 비용은 국내 상장 ETF 기준으로 조사해서 문서화.
 

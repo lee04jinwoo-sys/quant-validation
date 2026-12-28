@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import json
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional
@@ -12,6 +13,10 @@ import yfinance as yf
 from qv.panel import AssetMeta, Panel
 
 CACHE_DIR = Path(__file__).resolve().parent.parent / "data_cache"
+
+# A source whose last row is further behind the latest confirmed date than this did not download
+# properly. Longest real gap so far: KRX Chuseok 2017 (last close 09-29, reopened 10-10) = 10 days.
+MAX_STALE_DAYS = 10
 
 
 def drop_incomplete(
@@ -106,37 +111,58 @@ def _now(now_utc: datetime | None) -> datetime:
 
 
 def _read_fresh_cache(cache_file: Path, start: str, now_utc: datetime) -> pd.DataFrame | None:
-    """Cached frame if it was fetched on the current UTC day and covers `start`, else None.
+    """Cached frame if it was fetched on the current UTC day for `start` or earlier, else None.
 
     Refreshing once per UTC day is what lets a daily paper run see the newly confirmed candle.
+    The stamp keeps the start that was asked for, because the first row can be later than that
+    (listing date, holiday) without anything missing. Stamps without it are a miss.
     """
     stamp = cache_file.with_suffix(".fetched")
     if not cache_file.exists() or not stamp.exists():
         return None
     try:
-        fetched = datetime.fromisoformat(stamp.read_text().strip())
+        info = json.loads(stamp.read_text())
+        fetched = datetime.fromisoformat(info["fetched"])
         if fetched.astimezone(timezone.utc).date() < now_utc.astimezone(timezone.utc).date():
             return None
+        if pd.to_datetime(info["start"]) > pd.to_datetime(start):
+            return None
         df = pd.read_parquet(cache_file)
-        return df if len(df) and df.index[0] <= pd.to_datetime(start) else None
+        return df if len(df) else None
     except Exception:
         return None
 
 
-def _write_cache(df: pd.DataFrame, cache_file: Path, now_utc: datetime) -> pd.DataFrame:
+def _write_cache(df: pd.DataFrame, cache_file: Path, start: str, now_utc: datetime) -> pd.DataFrame:
     """Drop rows that were still in progress at fetch time, then write the cache and its fetch stamp."""
     df = drop_incomplete(df, now_utc)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     df.to_parquet(cache_file)
-    cache_file.with_suffix(".fetched").write_text(now_utc.astimezone(timezone.utc).isoformat())
+    stamp = {"fetched": now_utc.astimezone(timezone.utc).isoformat(), "start": str(start)}
+    cache_file.with_suffix(".fetched").write_text(json.dumps(stamp))
     return df
 
 
-def _get_usd_krw_series(start: str, end: str | None = None, now_utc: datetime | None = None) -> pd.Series:
+def _require_recent(s: pd.Series, name: str, now_utc: datetime) -> None:
+    """Raise when a downloaded series has no values or stopped long before the latest confirmed date.
+
+    yfinance reports a failed download as an empty (or all-NaN) frame, so without this check the
+    truncated data would be used and cached for the rest of the day.
+    """
+    values = drop_incomplete(s.dropna(), now_utc)
+    if values.empty:
+        raise RuntimeError(f"{name}: download returned no data")
+    latest = pd.Timestamp(now_utc.astimezone(timezone.utc).date() - timedelta(days=1))
+    if (latest - values.index[-1]).days > MAX_STALE_DAYS:
+        raise RuntimeError(f"{name}: last value is from {values.index[-1].date()}, expected data up to {latest.date()}")
+
+
+def _get_usd_krw_series(start: str, through: pd.Timestamp, now_utc: datetime | None = None) -> pd.Series:
+    """Daily USDKRW covering `through`, the last confirmed date of the asset to be converted."""
     now_utc = _now(now_utc)
     cache_file = CACHE_DIR / "USDKRW_combined.parquet"
     cached = _read_fresh_cache(cache_file, start, now_utc)
-    if cached is not None:
+    if cached is not None and cached.index[-1] >= through:
         return cached["rate"]
 
     fred_s = _fetch_fred_usdkrw()
@@ -148,7 +174,13 @@ def _get_usd_krw_series(start: str, end: str | None = None, now_utc: datetime | 
             yf_s = yf_s.iloc[:, 0]
         yf_s.index = pd.to_datetime(yf_s.index).tz_localize(None)
     except Exception:
-        yf_s = pd.Series(dtype=float)
+        yf_s = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+    # FRED is published with a delay, so the latest rates always have to come from Yahoo. FRED itself
+    # is only needed for dates before Yahoo's history.
+    _require_recent(yf_s, "Yahoo USDKRW=X", now_utc)
+    yf_first = yf_s.first_valid_index()
+    if fred_s.empty and yf_first > pd.to_datetime(start):
+        raise RuntimeError(f"FRED DEXKOUS download failed and Yahoo USDKRW=X starts only on {yf_first.date()}")
 
     # Combine: FRED historical + Yahoo recent
     combined = pd.concat([fred_s, yf_s], axis=0)
@@ -157,11 +189,17 @@ def _get_usd_krw_series(start: str, end: str | None = None, now_utc: datetime | 
     full_idx = pd.date_range(combined.index[0], combined.index[-1], freq="D")
     combined = combined.reindex(full_idx).ffill().dropna()
     combined.name = "rate"
+    if combined.index[-1] < through:
+        raise RuntimeError(f"USDKRW ends on {combined.index[-1].date()}, before the asset's last close on {through.date()}")
 
-    return _write_cache(pd.DataFrame({"rate": combined}), cache_file, now_utc)["rate"]
+    # Everything available was fetched, whatever `start` was.
+    first = combined.index[0].strftime("%Y-%m-%d")
+    return _write_cache(pd.DataFrame({"rate": combined}), cache_file, first, now_utc)["rate"]
 
 
-def _load_or_fetch_crypto(symbol: str, start: str, end: str | None = None, now_utc: datetime | None = None) -> pd.DataFrame:
+# The loaders below always fetch up to the latest date, because the cache is shared by every run of
+# the day; load_panel applies `end`.
+def _load_or_fetch_crypto(symbol: str, start: str, now_utc: datetime | None = None) -> pd.DataFrame:
     now_utc = _now(now_utc)
     cache_file = CACHE_DIR / f"{symbol}_KRW.parquet"
     cached = _read_fresh_cache(cache_file, start, now_utc)
@@ -169,8 +207,10 @@ def _load_or_fetch_crypto(symbol: str, start: str, end: str | None = None, now_u
         return cached
 
     upbit_df = _fetch_upbit_candles(symbol, start)
+    if upbit_df.empty:
+        raise RuntimeError(f"Upbit KRW-{symbol}: download returned no data")
     yf_symbol = f"{symbol}-USD"
-    yf_data = yf.download([yf_symbol, "USDKRW=X"], start=start, end=end, progress=False)
+    yf_data = yf.download([yf_symbol, "USDKRW=X"], start=start, progress=False)
     close_df = yf_data["Adj Close"] if "Adj Close" in yf_data else yf_data["Close"]
 
     crypto_usd = close_df[yf_symbol]
@@ -185,6 +225,9 @@ def _load_or_fetch_crypto(symbol: str, start: str, end: str | None = None, now_u
         "usd_krw": usd_krw.ffill(),
     })
     yf_merged.index = pd.to_datetime(yf_merged.index).tz_localize(None)
+    # Single missing days are kept as NaN kimp (below); a missing source is an error.
+    _require_recent(yf_merged["crypto_usd"], f"Yahoo {yf_symbol}", now_utc)
+    _require_recent(usd_krw.set_axis(yf_merged.index), "Yahoo USDKRW=X", now_utc)
 
     # Review #008 B-1: Left join on Upbit to retain KRW close even if Yahoo is missing
     merged = pd.merge(upbit_df, yf_merged, left_index=True, right_index=True, how="left")
@@ -199,14 +242,13 @@ def _load_or_fetch_crypto(symbol: str, start: str, end: str | None = None, now_u
     out.index = pd.to_datetime(out.index)
     out = out.sort_index()
 
-    return _write_cache(out, cache_file, now_utc)
+    return _write_cache(out, cache_file, start, now_utc)
 
 
 def _load_or_fetch_traditional(
     asset: str,
     yf_ticker: str,
     start: str,
-    end: str | None = None,
     currency: str = "KRW",
     now_utc: datetime | None = None,
 ) -> pd.DataFrame:
@@ -216,16 +258,18 @@ def _load_or_fetch_traditional(
     if cached is not None:
         return cached
 
-    yf_data = yf.download(yf_ticker, start=start, end=end, progress=False)
+    yf_data = yf.download(yf_ticker, start=start, progress=False)
     close_col = "Adj Close" if "Adj Close" in yf_data else "Close"
     close_s = yf_data[close_col]
     if isinstance(close_s, pd.DataFrame):
         close_s = close_s.iloc[:, 0]
     close_s = close_s.dropna()
     close_s.index = pd.to_datetime(close_s.index).tz_localize(None)
+    _require_recent(close_s, f"Yahoo {yf_ticker}", now_utc)
 
     if currency == "KRW" and asset in ("SPX", "GOLD"):
-        fx_s = _get_usd_krw_series(start, end, now_utc=now_utc)
+        last_close = drop_incomplete(close_s, now_utc).index[-1]
+        fx_s = _get_usd_krw_series(start, last_close, now_utc=now_utc)
         common_idx = close_s.index.intersection(fx_s.index)
         close_s = close_s.loc[common_idx] * fx_s.loc[common_idx]
 
@@ -233,7 +277,7 @@ def _load_or_fetch_traditional(
     out.index = pd.to_datetime(out.index)
     out = out.sort_index()
 
-    return _write_cache(out, cache_file, now_utc)
+    return _write_cache(out, cache_file, start, now_utc)
 
 
 ASSET_CONFIG: dict[str, dict[str, Any]] = {
@@ -324,10 +368,10 @@ def load_panel(
 
         cfg = ASSET_CONFIG[asset]
         if cfg["type"] == "crypto":
-            df = _load_or_fetch_crypto(cfg["symbol"], start, end, now_utc=now_utc)
+            df = _load_or_fetch_crypto(cfg["symbol"], start, now_utc=now_utc)
         else:
             df = _load_or_fetch_traditional(
-                asset, cfg["yf_ticker"], start, end, currency=currency, now_utc=now_utc
+                asset, cfg["yf_ticker"], start, currency=currency, now_utc=now_utc
             )
 
         # Drop incomplete candles
