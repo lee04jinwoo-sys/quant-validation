@@ -81,15 +81,7 @@ def check_g3(
             reason=f"전략 자산 중 오염된 자산({contaminated_assets}) 포함 (페이퍼로 대체)",
         )
 
-    # 3. Vault contamination check (opening record)
-    is_contaminated = vault.open(spec.name)
-    if is_contaminated:
-        return GateResult(
-            status="N/A",
-            reason="홀드아웃 구간 재열람으로 오염됨 (페이퍼로 대체)",
-        )
-
-    # 4. Out-of-sample performance evaluation
+    # 3. Holdout length check, before opening: a holdout that is too short to judge stays sealed
     hold_idx = holdout_panel.frames[spec.assets[0]].index
     if (hold_idx >= holdout_panel.eval_start).sum() < 10:
         return GateResult(
@@ -97,6 +89,15 @@ def check_g3(
             reason="홀드아웃 데이터 길이 부족 (페이퍼로 대체)",
         )
 
+    # 4. Vault contamination check (opening record)
+    is_contaminated = vault.open(spec.name)
+    if is_contaminated:
+        return GateResult(
+            status="N/A",
+            reason="홀드아웃 구간 재열람으로 오염됨 (페이퍼로 대체)",
+        )
+
+    # 5. Out-of-sample performance evaluation
     holdout_res = run_backtest(spec, holdout_panel, record=False)
     dev_sr = float(dev_res.metrics.get("Sharpe", 0.0))
     hold_sr = float(holdout_res.metrics.get("Sharpe", 0.0))

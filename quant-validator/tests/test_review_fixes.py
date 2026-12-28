@@ -65,3 +65,83 @@ def test_engine_accepts_rounding_error_and_missing_assets():
     assert (res.weights == 1 / 3 + 1e-12).all().all()               # 값은 바꾸지 않는다
     res = run_backtest(_spec(lambda v, p, s: ({"A": 0.5}, s), "ABC"), panel, record=False)
     assert (res.weights["B"] == 0.0).all()
+
+
+# ---------------------------------------------------------------- 홀드아웃은 마지막에, 판정할 수 있을 때만 연다
+import json  # noqa: E402
+
+from qv import cli, validate as validate_module  # noqa: E402
+from qv.holdout import Vault  # noqa: E402
+from qv.ledger import Ledger  # noqa: E402
+from qv.validate import validate  # noqa: E402
+
+
+def _hold(view, params, state):
+    return {"A": 1.0}, state
+
+
+def test_too_short_holdout_stays_sealed(tmp_path):
+    panel = make_panel({"A": random_walk(1465, 1)})                  # 2018-01-01부터. 홀드아웃은 4일
+    for _ in range(2):
+        rep = validate(_spec(_hold), panel, ledger=Ledger(tmp_path / "l.csv"),
+                       vault=Vault("2022-01-01", tmp_path / "v.json"), n_permutations=10, n_bootstrap=10)
+        assert "길이 부족" in rep.gates["G3"].reason                 # 두 번째도 "오염됨"이 아니다
+    assert Vault("2022-01-01", tmp_path / "v.json").open("s") is False
+
+
+def test_holdout_is_opened_after_every_other_check(tmp_path, monkeypatch):
+    order = []
+    names = ["check_g1", "check_g2", "check_g4", "check_g5", "check_g6", "permutation_test", "block_bootstrap",
+             "run_extra_lag_test", "compute_quality_score"]
+    for name in names:
+        real = getattr(validate_module, name)
+        monkeypatch.setattr(validate_module, name, lambda *a, _r=real, _n=name, **k: (order.append(_n), _r(*a, **k))[1])
+
+    class RecordingVault(Vault):
+        def open(self, strategy_name):
+            order.append("open")
+            return super().open(strategy_name)
+
+    rep = validate(_spec(_hold), make_panel({"A": random_walk(2200, 10)}), ledger=Ledger(tmp_path / "l.csv"),
+                   vault=RecordingVault("2023-01-01"), n_permutations=10, n_bootstrap=10)
+    assert order[-1] == "open" and set(order[:-1]) == set(names)
+    assert list(rep.gates) == ["G1", "G2", "G3", "G4", "G5", "G6"]
+
+
+# ---------------------------------------------------------------- 홀드아웃 열람 기록
+@pytest.mark.parametrize("content", ["{", "", "[]", "{}", '{"opened_strategies": {"s": null}}'])
+def test_unreadable_vault_state_raises(tmp_path, content):
+    path = tmp_path / "v.json"
+    path.write_text(content)
+    with pytest.raises(RuntimeError):
+        Vault(state_path=path)
+    assert path.read_text() == content                               # 덮어쓰지 않는다
+
+
+def test_legacy_vault_records_are_merged_and_survive_cache_deletion(tmp_path):
+    new, old = tmp_path / "vault_state.json", tmp_path / "data_cache" / "vault_state.json"
+    Vault(state_path=old).open("before_move")
+    Vault(state_path=new).open("after_move")
+    Vault(state_path=new, legacy_path=old)                           # 합치기만 하고 열지는 않는다
+    old.unlink()
+    assert json.loads(new.read_text()) == {"opened_strategies": {"after_move": 1, "before_move": 1}}
+    vault = Vault(state_path=new, legacy_path=old)
+    assert vault.open("before_move") is True and vault.open("after_move") is True and vault.open("other") is False
+
+
+def test_cli_keeps_vault_state_outside_the_cache(monkeypatch):
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_vault(cutoff, state_path, legacy_path):
+        seen.update(state=state_path, legacy=legacy_path)
+        raise Stop
+
+    monkeypatch.setattr(cli, "Vault", fake_vault)
+    monkeypatch.setattr(cli, "load_panel", lambda *a, **k: make_panel({"A": random_walk(300, 1)}))
+    with pytest.raises(Stop):
+        cli.validate_strategy_cli(ROOT / "examples" / "logic1_b.py")
+    assert seen["state"] == ROOT.parent / "vault_state.json"
+    assert seen["legacy"] == ROOT / "data_cache" / "vault_state.json"

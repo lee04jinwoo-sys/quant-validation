@@ -65,22 +65,12 @@ def validate(
 
     dev_res = run_backtest(spec, dev_panel, ledger=ledger, record=True)
 
-    # 3. Evaluate Gates G1 to G6
+    # 3. Evaluate the gates that use the development period only (G3 comes last, see step 6)
     g1 = check_g1(spec, panel)
     g2 = check_g2(spec, dev_panel)
-    g3 = check_g3(spec, panel, vault, dev_panel, holdout_panel, dev_res)
     g4 = check_g4(spec, dev_panel, ledger, dev_res)
     g5 = check_g5(spec, dev_panel, dev_res)
     g6 = check_g6(spec, dev_panel, dev_res)
-
-    gates = {
-        "G1": g1,
-        "G2": g2,
-        "G3": g3,
-        "G4": g4,
-        "G5": g5,
-        "G6": g6,
-    }
 
     # 4. Robustness checks
     perm_p = permutation_test(
@@ -104,7 +94,19 @@ def validate(
         spec, dev_panel, dev_res, permutation_p=perm_p
     )
 
-    # 6. Verdict logic
+    # 6. G3 opens the holdout, which works only once per strategy: do it after every other check
+    g3 = check_g3(spec, panel, vault, dev_panel, holdout_panel, dev_res)
+
+    gates = {
+        "G1": g1,
+        "G2": g2,
+        "G3": g3,
+        "G4": g4,
+        "G5": g5,
+        "G6": g6,
+    }
+
+    # 7. Verdict logic
     # Rule 1: Any FAIL -> REJECT
     has_fail = any(g.status == "FAIL" for g in gates.values())
     if has_fail:

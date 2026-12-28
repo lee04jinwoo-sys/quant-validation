@@ -69,6 +69,7 @@ python -m venv .venv && .venv/bin/pip install pandas numpy scipy pyarrow yfinanc
 ```
 
 처음 실행하면 업비트, 야후 파이낸스, FRED에서 데이터를 받아 `data_cache/`에 저장합니다.
+홀드아웃을 열면 저장소 맨 위의 `vault_state.json`에 기록됩니다. 이 파일은 커밋해서 보관합니다. 지우면 이미 본 홀드아웃이 다시 봉인된 것으로 처리됩니다.
 
 ## 한계
 

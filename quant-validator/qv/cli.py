@@ -67,8 +67,11 @@ def validate_strategy_cli(
     panel.eval_start = max(pd.Timestamp(start), warmup_start(panel, min_obs=WARMUP_OBS))
     print(f"[QuantValidator] Scored from {panel.eval_start.date()} (every asset has >= {WARMUP_OBS} observations)")
 
-    vault_path = Path(__file__).resolve().parent.parent / "data_cache" / "vault_state.json"
-    vault = Vault(cutoff=vault_cutoff, state_path=vault_path)
+    # Kept beside experiments_qv.csv and in git: deleting the price cache must not reseal a holdout.
+    # Records from before 2026-12-28 are in data_cache/ and are merged in.
+    vault_path = Path(__file__).resolve().parents[2] / "vault_state.json"
+    legacy_vault_path = Path(__file__).resolve().parent.parent / "data_cache" / "vault_state.json"
+    vault = Vault(cutoff=vault_cutoff, state_path=vault_path, legacy_path=legacy_vault_path)
 
     ledger_path = Path(__file__).resolve().parents[2] / "experiments_qv.csv"
     ledger = Ledger(ledger_path)

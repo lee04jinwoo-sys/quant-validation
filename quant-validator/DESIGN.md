@@ -188,11 +188,13 @@ class Ledger:
     def append(self, family: str, name: str, params: dict, metrics: dict, note: str = ""): ...
     def count(self, family: str) -> int
 class Vault:
-    def __init__(self, cutoff: str, state_path): ...    # 기본 cutoff "2025-10-01"
+    def __init__(self, cutoff: str, state_path, legacy_path=None): ...    # 기본 cutoff "2025-10-01"
     def open(self, strategy_name: str) -> bool           # 반환: 이번 열람이 오염인가 (두 번째부터 True)
     def split(self, panel: Panel) -> tuple[Panel, Panel] # (개발, 홀드아웃)
 ```
-`validate`는 개발 구간에서 모든 검증을 마친 뒤 마지막에만 홀드아웃을 연다.
+`validate`는 개발 구간에서 모든 검증을 마친 뒤 마지막에만 홀드아웃을 연다. 홀드아웃이 너무 짧아 판정할 수 없으면 열지 않는다.
+
+열람 기록은 `vault_state.json`이고 `experiments_qv.csv` 옆에 두어 **git에 커밋한다**. 지우면 이미 본 홀드아웃이 봉인된 것으로 처리된다. 예전 위치(`data_cache/vault_state.json`)의 기록은 합쳐서 옮긴다. 파일이 깨졌으면 빈 기록으로 넘어가지 않고 오류를 낸다.
 
 ### 4-8. 게이트 판정 규칙
 `GateResult(status: "PASS" | "FAIL" | "N/A", reason: str)`
