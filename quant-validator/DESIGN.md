@@ -4,6 +4,14 @@
 - **목적**: 전략 파일 하나를 넣으면 `quant_validation_protocol.md` v3.0에 따라 게이트(G1~G6), 강건성(4장), 채점(7장)을 자동으로 수행하고 결과 문서(9장)와 차트를 만든다.
 - **역할 분담**: Gemini가 구현한다. Claude가 인수 테스트(`tests/acceptance/`)를 먼저 작성했다. **인수 테스트를 고쳐서 통과시키는 것은 금지**다. 테스트가 틀렸다고 판단하면 근거와 함께 보고서에서 반박한다.
 
+> **구현 상태 (2026-12-28 확인)**: 단계 A, B는 구현했고 단계 C는 만들지 않았다. 아래에서 *(미구현)* 으로 표시한 것은 계획이며 코드에 없다.
+> - `app.py`(Streamlit 화면)와 모든 차트. 결과물은 마크다운 문서 하나뿐이다.
+> - `AssetMeta.proxy_until`: 필드만 있고 값을 넣거나 결과서에 표기하는 코드가 없다.
+> - `ValidationReport.holdout_metrics`(항상 비어 있음)와 `Ledger.total_runs`(부르는 곳 없음).
+> - 강건성 항목 중 용량. 그 밖에 계산하지 않는 프로토콜 항목은 결과서의 "확인하지 않은 항목"에 적힌다.
+>
+> **이 공개 저장소에 없는 문서**: `quant_validation_protocol.md`는 여기서 [`PROTOCOL.md`](../PROTOCOL.md)다. 코드 주석이 가리키는 `results/paper_rb2_criteria.md`(페이퍼 판정 기준), `research/risk_balance/HYPOTHESIS.md`(RB-1, RB-2 사전 등록)와 `REVIEW #...` 검토 기록은 비공개 저장소에 있다.
+
 ---
 
 ## 1. 범위 (v1)
@@ -28,8 +36,8 @@
 1. 사용자가 로직을 자연어나 수식으로 AI(Gemini 또는 Claude)에게 준다.
 2. AI가 `strategies/<이름>.py` 전략 파일을 작성한다 (형식은 3장).
 3. `qv describe strategies/<이름>.py`: 엔진이 전략을 쉬운 말로 요약해서 보여준다 (자산, 판단 시점, 체결 시점, 파라미터, 구성요소). 사용자가 확인한다.
-4. `qv validate strategies/<이름>.py`: 전체 검증을 실행하고 `results/<이름>_<YYYYMMDD>.md`와 차트를 만든다.
-5. Streamlit 화면(`app.py`)에서 결과와 채점표를 본다.
+4. `qv validate strategies/<이름>.py`: 전체 검증을 실행하고 `results/<이름>_<YYYYMMDD>.md`와 차트 *(차트는 미구현)* 를 만든다.
+5. Streamlit 화면(`app.py`)에서 결과와 채점표를 본다. *(미구현)*
 
 ---
 
@@ -83,12 +91,12 @@ quant-validator/
 │   ├── robustness.py 4장 항목
 │   ├── scoring.py    7장 채점
 │   ├── validate.py   validate, ValidationReport
-│   ├── report.py     마크다운, 차트
+│   ├── report.py     마크다운 (차트는 미구현)
 │   └── cli.py        qv describe / qv validate
 ├── strategies/       사용자 전략
 ├── examples/         logic1_b.py, logic1_c.py, sma200_equal_weight.py (Claude 작성)
 ├── tests/acceptance/ 인수 테스트 (Claude 작성, 수정 금지)
-├── app.py            Streamlit
+├── app.py            Streamlit (미구현)
 └── data_cache/       parquet 캐시 (git 제외)
 ```
 
@@ -233,12 +241,12 @@ class ValidationReport:
 ### 4-9. 강건성 (프로토콜 4장 + 1개)
 - 순열 검정: 비중 시계열을 **원형 이동(circular shift)** 해서 연속성을 유지한다. 날짜 단위로 섞지 않는다.
 - 블록 부트스트랩: 블록 길이 = 수익률 자기상관이 처음 0 근처가 되는 lag (최소 20일, 최대 50일)
-- 상위 거래 제거, 파라미터 평원(`param_grid`), 구성요소 제거, 연도별, 비용 곡선(0.5~3배), 용량
+- 상위 거래 제거, 파라미터 평원(`param_grid`), 구성요소 제거, 연도별, 비용 곡선(0.5~3배), 용량 *(미구현)*
 - **추가: 체결 지연 +1일** (`extra_lag=1`) 재실행
 
 ### 4-10. 결과물
-- `results/<name>_<YYYYMMDD>.md`: 프로토콜 9장 템플릿. 사용한 커밋 해시, 데이터 기간, N, 오염 여부, proxy 구간 표기
-- 차트(plotly HTML): 수익 곡선(베이스라인 비교), 낙폭, 연도별 막대, 파라미터 히트맵, 부트스트랩 분포, 순열 분포, 비용 곡선
+- `results/<name>_<YYYYMMDD>.md`: 프로토콜 9장 템플릿. 사용한 커밋 해시, 데이터 기간, N, 오염 여부, proxy 구간 표기 *(proxy 표기는 미구현)*
+- 차트(plotly HTML) *(미구현)*: 수익 곡선(베이스라인 비교), 낙폭, 연도별 막대, 파라미터 히트맵, 부트스트랩 분포, 순열 분포, 비용 곡선
 
 ---
 
@@ -248,6 +256,6 @@ class ValidationReport:
 | :---: | :--- | :--- |
 | **A** | panel, data, view, strategy, engine, metrics, checks, ledger | `tests/acceptance/` 중 A 표시 테스트 전부 통과 |
 | **B** | holdout, gates, robustness, scoring, validate, report, cli | B 표시 테스트 전부 통과 |
-| **C** | Streamlit 화면, 차트 | 화면 스크린샷 + 실제 전략 1개 결과 |
+| **C** *(미구현)* | Streamlit 화면, 차트 | 화면 스크린샷 + 실제 전략 1개 결과 |
 
 각 단계마다 별도 보고서로 검토를 받는다.

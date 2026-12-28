@@ -63,7 +63,7 @@
 ```bash
 cd quant-validator
 python -m venv .venv && .venv/bin/pip install pandas numpy scipy pyarrow yfinance requests pytest
-.venv/bin/python -m pytest -q          # 58개 테스트
+.venv/bin/python -m pytest -q          # 116개 테스트
 .venv/bin/python -m qv.cli describe examples/sma200_equal_weight.py
 .venv/bin/python -m qv.cli validate examples/sma200_equal_weight.py
 ```
