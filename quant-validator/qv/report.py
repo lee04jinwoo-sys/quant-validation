@@ -57,9 +57,12 @@ def generate_report_markdown(
     # Dates
     data_start = min(df.index[0] for df in panel.frames.values() if len(df) > 0)
     min_date, max_date = panel.eval_span()  # scored period starts at eval_start (after warm-up)
-    cutoff_ts = pd.Timestamp("2025-10-01")
+    cutoff_ts = pd.Timestamp(report.cutoff)
     dev_end = min(max_date, cutoff_ts - pd.Timedelta(days=1))
-    holdout_start = cutoff_ts
+    if max_date >= cutoff_ts:
+        holdout_str = f"{cutoff_ts.strftime('%Y-%m-%d')} ~ {max_date.strftime('%Y-%m-%d')}"
+    else:
+        holdout_str = f"없음 (데이터가 홀드아웃 시작일 {cutoff_ts.strftime('%Y-%m-%d')} 전에 끝남)"
 
     # Asset note for GOLD
     gold_note = ""
@@ -144,7 +147,7 @@ def generate_report_markdown(
 - **데이터 기간**:
   - 데이터 전체 (준비 기간 포함): {data_start.strftime('%Y-%m-%d')} ~ {max_date.strftime('%Y-%m-%d')}
   - 개발 구간 (Train, 지표 산출): {min_date.strftime('%Y-%m-%d')} ~ {dev_end.strftime('%Y-%m-%d')}
-  - 홀드아웃 구간 (Test, OOS): {holdout_start.strftime('%Y-%m-%d')} ~ {max_date.strftime('%Y-%m-%d')}
+  - 홀드아웃 구간 (Test, OOS): {holdout_str}
 - **프로토콜 버전**: `protocol-v3.0`
 - **시도 횟수 (N)**: {n_trials}회 (`experiments_qv.csv` 기준)
 - **대상 자산**: {assets_str}
@@ -187,7 +190,7 @@ def generate_report_markdown(
 
 | 항목 | 방법 | 실측 결과 | 충족 여부 |
 | :--- | :--- | :---: | :---: |
-| **시그널 순열 검정** | 1,000회 비중 원형 이동 (circular shift) | $p = {perm_p:.4f}$ | {perm_status} |
+| **시그널 순열 검정** | {report.n_permutations:,}회 비중 원형 이동 (circular shift) | $p = {perm_p:.4f}$ | {perm_status} |
 | **블록 부트스트랩** | 자기상관 반영 원형 블록 부트스트랩 | Sharpe 95% CI [{ci[0]:.2f}, {ci[1]:.2f}] | {ci_status} |
 | **체결 지연 +1일** | `extra_lag=1` 재실행 | Sharpe {extra_lag_sr:.2f} | 실시간 체결 민감도 확인 |
 | **상위 1% 거래 제거** | 이상치 일별 수익률 0% 치환 | CAGR 절반 이상 유지 여부 | {outlier_status} |

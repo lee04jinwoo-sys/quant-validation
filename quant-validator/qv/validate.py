@@ -37,6 +37,10 @@ class ValidationReport:
     spec: StrategySpec | None = None
     dev_metrics: dict[str, float] = field(default_factory=dict)
     holdout_metrics: dict[str, float] = field(default_factory=dict)
+    # Settings of this run, for the report
+    cutoff: str = "2025-10-01"
+    n_permutations: int = 1000
+    n_bootstrap: int = 1000
 
 
 def validate(
@@ -138,4 +142,7 @@ def validate(
         score_details=score_details,
         spec=spec,
         dev_metrics=dev_res.metrics,
+        cutoff=vault.cutoff,
+        n_permutations=n_permutations,
+        n_bootstrap=n_bootstrap,
     )

@@ -246,3 +246,26 @@ x = np.log(pd.Series([1.0, 2.0])).rolling(2).mean()
 '''))
     for path in [*(ROOT / "examples").glob("*.py"), *(ROOT / "strategies").glob("*.py")]:
         assert load_strategy(path).name == path.stem
+
+
+# ---------------------------------------------------------------- 결과 문서
+from qv.report import generate_report_markdown  # noqa: E402
+
+
+def _report(tmp_path, cutoff, spec=None, **kw):
+    panel = make_panel({"A": random_walk(2200, 10)})                 # 2018-01-01 ~ 2024-01-09
+    rep = validate(spec or _spec(_hold), panel, ledger=Ledger(tmp_path / "l.csv"), vault=Vault(cutoff), **kw)
+    return rep, generate_report_markdown(rep, panel, git_hash="x")
+
+
+def test_report_prints_the_settings_of_the_run(tmp_path):
+    _, md = _report(tmp_path, "2023-01-01", n_permutations=20, n_bootstrap=30)
+    assert "2018-01-01 ~ 2022-12-31" in md
+    assert "(Test, OOS): 2023-01-01 ~ 2024-01-09" in md
+    assert "20회 비중 원형 이동" in md and "1,000회" not in md
+
+
+def test_report_without_holdout_data_says_so(tmp_path):
+    _, md = _report(tmp_path, "2025-10-01", n_permutations=20, n_bootstrap=20)
+    assert "2018-01-01 ~ 2024-01-09" in md
+    assert "(Test, OOS): 없음" in md
