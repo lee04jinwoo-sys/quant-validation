@@ -102,11 +102,65 @@ def generate_report_markdown(
     ci = rob.get("bootstrap_ci", [0.0, 0.0])
     extra_lag_sr = rob.get("extra_lag_sharpe", 0.0)
 
+    trimmed = rob.get("trimmed")
+    trimmed_str = f"CAGR {trimmed['trimmed_CAGR'] * 100:.1f}% (제거 전 {cagr:.1f}%)" if trimmed else "-"
+
+    plateau = rob.get("plateau", {})
+    if plateau.get("grid_results"):
+        plateau_str = (f"격자 {len(plateau['grid_results'])}개 Sharpe 최저 {plateau['min_grid_sharpe']:.2f} / "
+                       f"최고 {plateau['optimal_sharpe']:.2f}")
+    else:
+        plateau_str = f"격자 계산 없음 ({plateau['reason']})" if plateau.get("reason") else "-"
+
+    # Ablation is evaluated inside G6, and only after the strategy has beaten its baseline
+    g6 = report.gates.get("G6")
+    if spec is None or not spec.components:
+        ablation_str, ablation_status = "구성요소 없음", "해당 없음"
+    elif g6 and g6.status == "PASS":
+        ablation_str, ablation_status = f"{', '.join(spec.components)}: 끄면 Sharpe 하락", "PASS"
+    else:
+        ablation_str, ablation_status = "G6 근거 참조", "미달 또는 미실시"
+
+    subperiods = rob.get("subperiods") or {}
+    subperiod_str = "-"
+    yearly_md = ""
+    if subperiods:
+        median_sr = pd.Series([v["Sharpe"] for v in subperiods.values()]).median()
+        worst = min(subperiods, key=lambda y: subperiods[y]["CAGR"])
+        subperiod_str = f"중앙값 {median_sr:.2f}, 최악 연도 {worst}년 CAGR {subperiods[worst]['CAGR'] * 100:.1f}%"
+        rows = "\n".join(f"| {y} | {v['count']} | {v['CAGR'] * 100:.1f}% | {v['Sharpe']:.2f} | {v['MDD'] * 100:.1f}% |"
+                         for y, v in subperiods.items())
+        yearly_md = f"""
+### 연도별 성과 (관측치 20일 미만인 해는 제외, CAGR은 연환산)
+
+| 연도 | 일수 | CAGR | Sharpe | MDD |
+| :---: | ---: | ---: | ---: | ---: |
+{rows}
+"""
+
+    cost_curve = rob.get("cost_curve") or {}
+    cost_md = ""
+    if cost_curve:
+        rows = "\n".join(f"| {k:g}배 | {v['CAGR'] * 100:.1f}% | {v['Sharpe']:.2f} | {v['MDD'] * 100:.1f}% |"
+                         for k, v in cost_curve.items())
+        cost_md = f"""
+### 비용 곡선 (기본 비용의 배수)
+
+| 비용 | CAGR | Sharpe | MDD |
+| :---: | ---: | ---: | ---: |
+{rows}
+"""
+
+    alpha_t = rob.get("alpha_t")
+    alpha_str = f"{alpha_t:.2f}" if alpha_t is not None else "계산 불가"
+    ratio_str = f"{sortino / sharpe:.2f}" if sharpe > 0 else "계산 안 함 (Sharpe 0 이하)"
+
     # Quality score checklist
     sd = report.score_details
 
     perm_status = "PASS" if perm_p <= 0.01 else "미달 ($p > 0.01$)"
     ci_status = "PASS" if ci[0] > 0 else "하한 $\\le 0$"
+    subperiod_status = "중앙값 기준 PASS" if sd.get("subperiod_ok", False) else "미달"
     outlier_status = "PASS" if sd.get("outlier_ok", False) else "미달"
     plateau_status = "PASS" if sd.get("plateau_ok", False) else "미달"
     cost_status = (
@@ -186,25 +240,39 @@ def generate_report_markdown(
 
 ---
 
-## 4. 강건성 검증표 (4장 필수 전 항목)
+## 4. 강건성 검증 (프로토콜 4장 중 이 도구가 계산하는 항목)
 
 | 항목 | 방법 | 실측 결과 | 충족 여부 |
 | :--- | :--- | :---: | :---: |
 | **시그널 순열 검정** | {report.n_permutations:,}회 비중 원형 이동 (circular shift) | $p = {perm_p:.4f}$ | {perm_status} |
-| **블록 부트스트랩** | 자기상관 반영 원형 블록 부트스트랩 | Sharpe 95% CI [{ci[0]:.2f}, {ci[1]:.2f}] | {ci_status} |
-| **체결 지연 +1일** | `extra_lag=1` 재실행 | Sharpe {extra_lag_sr:.2f} | 실시간 체결 민감도 확인 |
-| **상위 1% 거래 제거** | 이상치 일별 수익률 0% 치환 | CAGR 절반 이상 유지 여부 | {outlier_status} |
-| **파라미터 평원** | `param_grid` 격자 감도 | 인접 조합 $\\ge 70\\%$ 유지 | {plateau_status} |
-| **비용 민감도** | 비용 $2.5\\times$ / 편도 25 bps 스트레스 | 순수익 유지 여부 | {cost_status} |
+| **블록 부트스트랩** | {report.n_bootstrap:,}회 자기상관 반영 원형 블록 부트스트랩 | Sharpe 95% CI [{ci[0]:.2f}, {ci[1]:.2f}] | {ci_status} |
+| **체결 지연 +1일** | `extra_lag=1` 재실행 | Sharpe {extra_lag_sr:.2f} (지연 없음 {sharpe:.2f}) | 기준 없음 (참고) |
+| **상위 1% 거래 제거** | 수익 상위 1% (최소 5일) 일별 수익률을 0%로 치환 | {trimmed_str} | {outlier_status} |
+| **파라미터 평원** | `param_grid` 격자, 최저가 최고의 70% 이상 | {plateau_str} | {plateau_status} |
+| **구성요소 제거** | 구성요소를 하나씩 끄고 재실행 (G6) | {ablation_str} | {ablation_status} |
+| **서브기간** | 연도별 Sharpe 중앙값 > 0.50 | {subperiod_str} | {subperiod_status} |
+| **비용 스트레스** | 비용 $2.5\\times$ / 편도 25 bps 중 큰 쪽 (G5) | G5 근거 참조 | {cost_status} |
+{yearly_md}{cost_md}
+### 확인하지 않은 항목
+
+프로토콜 4장과 9장에 있지만 이 도구가 아직 계산하지 않는다. 통과로 읽으면 안 된다.
+
+- **요일/갭 리스크**: 금요일 진입, 공휴일 전후 분리 평가
+- **용량**: 주문금액을 입력받지 않아 거래대금 대비 비중을 계산하지 않음 (6장 채점표 10번은 계산 없이 항상 충족으로 표시됨)
+- **서브기간의 두 번째 조건**: 최악 연도 손실이 MDD 한도 이내인지
+- **거래 순서 셔플**: MDD 경로 분포 (참고용 항목)
+- **손익분기 비용**: 비용 곡선만 표시
+- **벤치마크, 베이스라인의 전체 지표**: Sharpe만 G6 근거에 표시
 
 ---
 
 ## 5. 정합성 점검 및 실패 시나리오
 
-1. **정합성 점검**:
-   - Sortino({sortino:.2f})와 Sharpe({sharpe:.2f})의 비율이 수익률 왜도와 일관적인지 검증.
-   - 체결 지연 1일 추가 시 Sharpe {extra_lag_sr:.2f}로 변화하여 신호의 슬리피지/체결 지연 저항력을 반영.
-2. **알려진 약점 및 실패 시나리오**:
+1. **정합성 점검** (참고용 수치. 도구가 일관성을 판정하지는 않는다):
+   - Sortino / Sharpe 비율: {ratio_str}. 왜도는 계산하지 않아 방향이 맞는지는 확인하지 않음.
+   - 알파 $t$-statistic (전략 자산 동일 비중 보유 대비, Newey-West HAC): {alpha_str}
+   - 체결을 1일 더 늦추면 Sharpe {sharpe:.2f} → {extra_lag_sr:.2f}
+2. **일반적인 약점** (모든 결과서에 같은 문구로 들어가며, 이 전략에서 측정한 결과가 아니다):
    - 장기 횡보장 시 200일선 등락에 따른 휩소(Whipsaw) 비용 누적 리스크.
    - 환율 급변동 및 자산군 간 동조화 상승 시 분산 효과 축소 가능성.
 

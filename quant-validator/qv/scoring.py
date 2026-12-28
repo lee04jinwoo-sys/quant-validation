@@ -46,8 +46,12 @@ def compute_quality_score(
     panel: Panel,
     dev_res: BacktestResult,
     permutation_p: float,
+    measured: dict[str, Any] | None = None,
 ) -> tuple[int, dict[str, bool]]:
-    """Calculates Protocol v3.0 Chapter 7 quality score (0 to 10 points)."""
+    """Calculates Protocol v3.0 Chapter 7 quality score (0 to 10 points).
+
+    measured: if given, filled with the numbers behind the points, for the report.
+    """
     any_crypto = any(
         panel.meta[a].calendar == "crypto"
         for a in spec.assets
@@ -118,6 +122,9 @@ def compute_quality_score(
         "subperiod_ok": subperiod_ok,
         "capacity_ok": capacity_ok,
     }
+
+    if measured is not None:
+        measured.update(alpha_t=alpha_t, trimmed=trim_info, plateau=plateau_info, subperiods=subperiods)
 
     score = int(sum(1 for v in details.values() if v))
     return score, details

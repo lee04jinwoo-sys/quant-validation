@@ -269,3 +269,29 @@ def test_report_without_holdout_data_says_so(tmp_path):
     _, md = _report(tmp_path, "2025-10-01", n_permutations=20, n_bootstrap=20)
     assert "2018-01-01 ~ 2024-01-09" in md
     assert "(Test, OOS): 없음" in md
+
+
+def _ma(view, params, state):
+    c = view.history("A", lookback=params["n"])
+    return {"A": 1.0 if c.iloc[-1] >= c.mean() else 0.0}, state
+
+
+def test_report_shows_measured_numbers_and_lists_what_is_not_checked(tmp_path):
+    spec = _spec(_ma, params={"n": 20}, param_grid={"n": [14, 20, 26]})
+    rep, md = _report(tmp_path, "2023-01-01", spec, n_permutations=20, n_bootstrap=20)
+    rob = rep.robustness
+    assert "필수 전 항목" not in md and "일관적인지 검증" not in md
+    assert f"CAGR {rob['trimmed']['trimmed_CAGR'] * 100:.1f}% (제거 전 {rep.metrics['CAGR'] * 100:.1f}%)" in md
+    assert f"최저 {rob['plateau']['min_grid_sharpe']:.2f} / 최고 {rob['plateau']['optimal_sharpe']:.2f}" in md
+    for year, row in rob["subperiods"].items():
+        assert f"| {year} | {row['count']} | {row['CAGR'] * 100:.1f}% |" in md
+    assert list(rob["cost_curve"]) == [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+    assert rob["cost_curve"][1.0]["Sharpe"] == rep.metrics["Sharpe"]
+    unchecked = md.split("### 확인하지 않은 항목")[1].split("## 5.")[0]
+    for item in ("요일/갭", "용량", "최악 연도", "손익분기"):
+        assert item in unchecked
+
+
+def test_report_without_grid_or_components(tmp_path):
+    _, md = _report(tmp_path, "2023-01-01", n_permutations=20, n_bootstrap=20)
+    assert "격자 계산 없음 (no parameters)" in md and "구성요소 없음 | 해당 없음" in md

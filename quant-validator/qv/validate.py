@@ -19,6 +19,7 @@ from qv.ledger import Ledger
 from qv.panel import Panel
 from qv.robustness import (
     block_bootstrap,
+    cost_sensitivity,
     permutation_test,
     run_extra_lag_test,
 )
@@ -94,9 +95,12 @@ def validate(
     }
 
     # 5. Quality scoring (Protocol Chapter 7)
+    measured: dict[str, Any] = {}
     score, score_details = compute_quality_score(
-        spec, dev_panel, dev_res, permutation_p=perm_p
+        spec, dev_panel, dev_res, permutation_p=perm_p, measured=measured
     )
+    # Numbers for the report only; gates and score do not use the cost curve
+    robustness.update(measured, cost_curve=cost_sensitivity(spec, dev_panel))
 
     # 6. G3 opens the holdout, which works only once per strategy: do it after every other check
     g3 = check_g3(spec, panel, vault, dev_panel, holdout_panel, dev_res)
