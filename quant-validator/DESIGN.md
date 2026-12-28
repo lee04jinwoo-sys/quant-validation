@@ -55,7 +55,7 @@ def signal(view, params, state):
 ```
 
 - 전략 파일은 데이터를 직접 읽으면 안 된다. **import하기 전에 AST 정적 검사**로 `open`, `requests`, `urllib`, `yfinance`, `pandas.read_*`, `FinanceDataReader`, 파일 경로 문자열 사용을 거부한다 (`StrategyLintError`).
-- 내장 베이스라인: `buy_and_hold` (전략 자산 동일 비중), `sma200_binary` (자산별 200일선 위면 보유, 동일 비중).
+- 내장 베이스라인: `buy_and_hold` (전략 자산 동일 비중), `sma200_binary` (자산별 200일선 위면 보유, 동일 비중). 비워 두면 `buy_and_hold`, 모르는 이름은 `ValueError`.
 
 ---
 
@@ -206,7 +206,7 @@ class Vault:
 | G3 | 전략 자산 중 `contaminated=True`가 있거나 홀드아웃이 오염됐으면 N/A (사유에 "페이퍼로 대체"). 아니면 홀드아웃 Sharpe가 개발 구간의 50% 이상이고 부호가 같으면 PASS |
 | G4 | `ledger.count(family)`를 N으로 DSR ≥ 0.95 또는 보정 t ≥ 3.0이면 PASS |
 | G5 | 비용 배수 = max(2.5, 왕복 0.50%에 해당하는 배수)로 재실행해서 순수익 > 0이면 PASS |
-| G6 | 베이스라인 대비 Sharpe 개선 + 구성요소 각각 끄면 성과 악화면 PASS |
+| G6 | 베이스라인 대비 Sharpe 개선 + 구성요소 각각 끄면 성과 악화면 PASS (Sharpe가 같으면 악화가 아니므로 FAIL) |
 
 표본이 3년 미만이면 G3, G4는 N/A (프로토콜 2장).
 
@@ -228,7 +228,7 @@ class ValidationReport:
 
 ### 4-9. 강건성 (프로토콜 4장 + 1개)
 - 순열 검정: 비중 시계열을 **원형 이동(circular shift)** 해서 연속성을 유지한다. 날짜 단위로 섞지 않는다.
-- 블록 부트스트랩: 블록 길이 = 수익률 자기상관이 처음 0 근처가 되는 lag (최소 20일)
+- 블록 부트스트랩: 블록 길이 = 수익률 자기상관이 처음 0 근처가 되는 lag (최소 20일, 최대 50일)
 - 상위 거래 제거, 파라미터 평원(`param_grid`), 구성요소 제거, 연도별, 비용 곡선(0.5~3배), 용량
 - **추가: 체결 지연 +1일** (`extra_lag=1`) 재실행
 

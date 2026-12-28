@@ -224,9 +224,11 @@ def build_baseline_spec(spec: StrategySpec, kind: str) -> StrategySpec:
                 on = c.count() >= 50 and c.iloc[-1] > c.mean()
                 weights[a] = 1.0 / len(assets) if on else 0.0
             return weights, state
-    else:
+    elif kind == "buy_and_hold":
         def base_signal(view, params, state):
             return {a: 1.0 / len(assets) for a in assets}, state
+    else:
+        raise ValueError(f"Unknown baseline '{kind}'")
 
     return StrategySpec(
         name=f"baseline_{kind}",
@@ -265,6 +267,11 @@ def check_g6(
         for comp in spec.components:
             abl_res = run_backtest(spec, panel, params={"_disabled": [comp]}, record=False)
             abl_sr = float(abl_res.metrics.get("Sharpe", 0.0))
+            if abl_sr == strat_sr:  # never triggered, or the signal does not know this name
+                return GateResult(
+                    status="FAIL",
+                    reason=f"구성요소 '{comp}'를 비활성화해도 Sharpe가 {strat_sr:.2f}로 같음 (기여 없음, 이름 오타 여부 확인)",
+                )
             if abl_sr > strat_sr:
                 return GateResult(
                     status="FAIL",

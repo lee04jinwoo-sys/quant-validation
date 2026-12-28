@@ -74,6 +74,8 @@ def block_bootstrap(
             if abs(acf) <= 0.05 or acf <= 0.0:
                 block_len = max(20, lag)
                 break
+        else:  # still correlated at the longest lag tested
+            block_len = max(20, max_lag)
 
     block_len = min(block_len, n)
     num_blocks = int(np.ceil(n / block_len))

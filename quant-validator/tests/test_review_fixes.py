@@ -145,3 +145,58 @@ def test_cli_keeps_vault_state_outside_the_cache(monkeypatch):
         cli.validate_strategy_cli(ROOT / "examples" / "logic1_b.py")
     assert seen["state"] == ROOT.parent / "vault_state.json"
     assert seen["legacy"] == ROOT / "data_cache" / "vault_state.json"
+
+
+# ---------------------------------------------------------------- G6: 구성요소 기여, 베이스라인 이름
+from qv.gates import build_baseline_spec, check_g6  # noqa: E402
+from qv.robustness import block_bootstrap  # noqa: E402
+
+
+def _trend(view, params, state):
+    """'trend'만 아는 신호: 끄면 매일 보유한다."""
+    c = view.history("A", lookback=2)
+    on = "trend" in params.get("_disabled", ()) or (len(c) == 2 and c.iloc[-1] > c.iloc[-2])
+    return {"A": 1.0 if on else 0.0}, state
+
+
+def _trending_panel():
+    df = random_walk(800, 3)
+    r = 0.01 * np.sin(np.arange(800) / 10) + 0.001                    # 추세가 이어지는 가격
+    return make_panel({"A": pd.DataFrame({"close": 100 * np.cumprod(1 + r)}, index=df.index)})
+
+
+@pytest.mark.parametrize("components, status", [([], "PASS"), (["trend"], "PASS"), (["trned"], "FAIL"), (["trend", "trned"], "FAIL")])
+def test_g6_component_without_effect_fails(components, status):
+    spec, panel = _spec(_trend, components=components), _trending_panel()
+    gate = check_g6(spec, panel, run_backtest(spec, panel, record=False))
+    assert gate.status == status, gate.reason
+    assert status == "PASS" or "trned" in gate.reason
+
+
+def test_unknown_baseline_raises():
+    panel = _trending_panel()
+    spec = _spec(_trend, baseline="sma200")
+    with pytest.raises(ValueError):
+        check_g6(spec, panel, run_backtest(spec, panel, record=False))
+    empty = _spec(_trend, baseline="")
+    assert check_g6(empty, panel, run_backtest(empty, panel, record=False)).status == "PASS"   # 비워 두면 보유
+    for known in ("buy_and_hold", "sma200_binary"):
+        assert build_baseline_spec(spec, known).name == f"baseline_{known}"
+
+
+# ---------------------------------------------------------------- 부트스트랩 블록 길이
+def _ar1(phi, n=3000, seed=0):
+    e = np.random.default_rng(seed).normal(0, 0.01, n)
+    x = np.zeros(n)
+    for i in range(1, n):
+        x[i] = phi * x[i - 1] + e[i]
+    return pd.Series(x, index=pd.date_range("2018-01-01", periods=n))
+
+
+def test_bootstrap_uses_the_longest_block_when_autocorrelation_does_not_decay():
+    lo, hi = block_bootstrap(_ar1(0.99), n_bootstrap=300)
+    assert hi - lo > 8                                                # 20일 블록이면 6.1로 너무 좁다
+
+
+def test_bootstrap_of_ordinary_returns_is_unchanged():
+    assert block_bootstrap(_ar1(0.0), n_bootstrap=300) == pytest.approx([-1.5273810703501156, -0.17626994988419875], abs=1e-12)
